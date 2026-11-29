@@ -17,6 +17,8 @@ python3 moky.py --help
 | `token` | 用手机号 + 密码换令牌（7 天有效） | — |
 | `status` | 我的游戏：状态、玩家数、审核状态、地址 | 是 |
 | `stats <网址名> [--days 30]` | 每天的新玩家和进入次数 | 是 |
+| `report [网址名] [--days 7] [--md]` | 运营报告：本期 vs 上期、审核进度、下一步建议 | 是 |
+| `preflight <目录>` | 发布前自检（deploy 会自动先跑；有「必须改」就拦下） | 否 |
 | `deploy <目录> --name --title --intro --cat [--cover]` | 免费云部署（打包、上传、等上线） | 是 |
 | `key <游戏链接>` / `check <链接> <密钥>` / `submit --key --name --title --intro --cat [--cover]` | 链接游戏 | 是 |
 | `cover <图片>` | 单独上传封面 | 是 |
@@ -37,17 +39,16 @@ export MOKY_TOKEN="$(python3 moky.py token)"
 
 > 目前账号相关的技能支持蒙奇大陆国内站（moky.com.cn）的账号；海外站（moky.ai）的令牌接口上线后会加上 `--region intl`。
 
-## Moky 技能家族
+## Moky 技能家族（开发 → 检查 → 发布 → 运营）
 
-| 仓库 | 做什么 | 要登录 |
-|---|---|---|
-| [moky-deploy-ai-games-free](https://github.com/MokyAI/moky-deploy-ai-games-free) | 免费云部署：把游戏文件交给平台托管 | 是 |
-| [moky-link-ai-games-free](https://github.com/MokyAI/moky-link-ai-games-free) | 免费链接：游戏留在你自己的网站上，接入平台 | 是 |
-| [moky-manage-my-games](https://github.com/MokyAI/moky-manage-my-games) | 管理我的游戏：状态、数据、更新、下架、官方接口 | 是 |
-| [moky-find-ai-games](https://github.com/MokyAI/moky-find-ai-games) | 查找平台上的 AI 游戏 | 是 |
-| [moky-create-ai-games](https://github.com/MokyAI/moky-create-ai-games) | 图片 / 小说 / 视频生成游戏（即将推出） | 是 |
-| [moky-cli](https://github.com/MokyAI/moky-cli) | 所有技能共用的命令行工具 | — |
-| [moky-skills](https://github.com/MokyAI/moky-skills) | 全部技能合集，一次安装 | — |
+| 仓库 | 做什么 |
+|---|---|
+| [moky-build-ai-games](https://github.com/MokyAI/moky-build-ai-games) | 开发：规范、起步模板、发布前自检 |
+| [moky-deploy-ai-games-free](https://github.com/MokyAI/moky-deploy-ai-games-free) | 发布：免费云部署 |
+| [moky-link-ai-games-free](https://github.com/MokyAI/moky-link-ai-games-free) | 发布：免费链接你网站上的游戏 |
+| [moky-manage-my-games](https://github.com/MokyAI/moky-manage-my-games) | 运营：状态、审核、运营报告、更新、下架 |
+| [moky-find-ai-games](https://github.com/MokyAI/moky-find-ai-games) | 查找 AI 游戏 |
+| [moky-skills](https://github.com/MokyAI/moky-skills) | 全部技能合集 |
 
 ## 联系我们
 
