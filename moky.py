@@ -31,11 +31,32 @@
   python3 moky.py remove <平台上的名字>     从平台撤下一款游戏（需要加 --yes 确认）
 
 令牌只从环境变量 MOKY_TOKEN 读取；本工具不会把令牌或密码写进任何文件。
+
+海外 moky.ai / Overseas (moky.ai):
+  Create a personal token at https://moky.ai/token.html (30 days), then export MOKY_TOKEN=mkt_…
+  The CLI switches to the overseas region automatically for mkt_ tokens (or set MOKY_REGION=intl).
+  key / check / submit / status / whoami / cover / deploy / remove / stats work there; categories:
+  action, shooter, runner, cozy, casual, strategy, puzzle, racing. Linked games play at
+  https://api.moky.ai/app/v1/web/ext/play?g=<name>; allow framing by https://api.moky.ai.
 """
 import argparse, getpass, io, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request, zipfile
 
 BASE = os.environ.get("MOKY_API", "https://clawapps.cn/api")
 CATS = ["动作", "射击", "跑酷", "治愈", "休闲", "策略", "解谜", "竞速"]
+# 12-02 海外区域（moky.ai）：令牌是 moky.ai 个人令牌（mkt_ 开头）就走海外，也可以用 MOKY_REGION=intl|cn 指定。
+# Overseas region (moky.ai): used automatically when MOKY_TOKEN is a moky.ai personal token (mkt_…), or set MOKY_REGION=intl.
+REGION = (os.environ.get("MOKY_REGION", "").strip().lower() or ("intl" if os.environ.get("MOKY_TOKEN", "").strip().startswith("mkt_") else "cn"))
+INTL = REGION == "intl"
+INTL_CREATOR = os.environ.get("MOKY_API_INTL", "https://api.moky.ai/app/v1/web/creator")
+INTL_MAP = {"/games/mine": "/mine", "/games/cover": "/cover", "/games/upload": "/upload", "/games/remove": "/remove", "/games/price": "/price", "/games/stats": "/stats", "/sites/key": "/sites/key", "/sites/submit": "/sites/submit"}
+if INTL:
+    CATS = ["action", "shooter", "runner", "cozy", "casual", "strategy", "puzzle", "racing"]
+FRAME_ORIGIN = "https://api.moky.ai" if INTL else "https://clawapps.cn"
+
+
+def T(zh, en):
+    """海外区域输出英文 / English output for the overseas region"""
+    return en if INTL else zh
 MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 
 
@@ -47,13 +68,18 @@ def die(msg, code=1):
 def token():
     t = os.environ.get("MOKY_TOKEN", "").strip()
     if not t:
-        die('没有令牌。先运行：export MOKY_TOKEN="$(python3 moky.py token)"')
+        die(T('没有令牌。先运行：export MOKY_TOKEN="$(python3 moky.py token)"', "No token. Create a personal token at https://moky.ai/token.html, then: export MOKY_TOKEN=mkt_…"))
     return t
 
 
 def call(path, data=None, ctype="application/json", auth=True, query=None, timeout=600):
     """→ (HTTP 状态, 解析后的 JSON)。data 是 dict 时按 JSON 发，是 bytes 时原样发。"""
-    url = BASE + path + ("?" + urllib.parse.urlencode(query) if query else "")
+    if INTL:
+        if path not in INTL_MAP:
+            die(f"This command isn't available for the overseas region yet ({path}).")
+        url = INTL_CREATOR + INTL_MAP[path] + ("?" + urllib.parse.urlencode(query) if query else "")
+    else:
+        url = BASE + path + ("?" + urllib.parse.urlencode(query) if query else "")
     headers = {"User-Agent": "moky-cli/1"}
     if auth:
         headers["Authorization"] = "Bearer " + token()
@@ -68,7 +94,7 @@ def call(path, data=None, ctype="application/json", auth=True, query=None, timeo
     except urllib.error.HTTPError as e:
         status, raw = e.code, e.read()
     except urllib.error.URLError as e:
-        die(f"连不上 {BASE}：{e.reason}")
+        die(T(f"连不上 {BASE}：{e.reason}", f"Can't reach {url.split('?')[0]}: {e.reason}"))
     try:
         return status, json.loads(raw)
     except ValueError:
@@ -79,7 +105,8 @@ def need_ok(status, j, what):
     if status == 200 and (j.get("ok") or "games" in j):
         return j
     reason = f"（{j['reason']}）" if j.get("reason") else ""
-    die(f"{what}失败：{j.get('error', 'unknown')}{reason}　HTTP {status}。错误码的意思和处理办法见技能仓库里的 references/errors.md。", 2)
+    die(T(f"{what}失败：{j.get('error', 'unknown')}{reason}　HTTP {status}。错误码的意思和处理办法见技能仓库里的 references/errors.md。",
+          f"Failed: {j.get('error', 'unknown')}{(' (' + j['reason'] + ')') if j.get('reason') else ''}, HTTP {status}. See references/errors.md in the skill repo for what each error means."), 2)
 
 
 def upload_cover(path):
@@ -104,11 +131,16 @@ def cmd_token(a):
 def cmd_status(a):
     j = need_ok(*call("/games/mine"), "查询")
     if not j["games"]:
-        print("还没有游戏。")
+        print(T("还没有游戏。", "No games yet."))
     else:
-        print("网址名\t名称\t方式\t状态\t推荐进度\t收费\t发布于（北京时间）\t地址")
+        print(T("网址名\t名称\t方式\t状态\t推荐进度\t收费\t发布于（北京时间）\t地址", "name\ttitle\ttype\tstatus\tnew-releases progress\tprice\tpublished\turl"))
     for g in j["games"]:
-        kind = "链接收录" if g.get("kind") == "frame" else "云部署"
+        kind = T("链接收录", "linked") if g.get("kind") == "frame" else T("云部署", "cloud deploy")
+        if INTL:
+            rv = g.get("review")
+            vis = "in New Releases" if g.get("public") else "under review" if rv == "pending" else f"not accepted: {g.get('review_note') or ''}" if rv == "rejected" else f"live, {g.get('players', 0)}/{g.get('public_min', 20)} players before review"
+            print(f"{g['name']}\t{g['title']}\t{kind}\t{g['status']}\t{vis}\t-\t{_day(g.get('created') or g.get('updated'))}\t{g.get('url') or ''}" + (f"  error: {g['error']}" if g.get("error") else ""))
+            continue
         rv = g.get("review")
         vis = ("已进入新品推荐" if g.get("public") else "新品推荐审核中" if rv == "pending" else
                f"新品推荐未通过：{g.get('review_note') or ''}" if rv == "rejected" else f"已上架，{g.get('players', 0)}/{g.get('public_min', 20)} 位玩家后进入新品推荐")
@@ -139,7 +171,8 @@ def cmd_cover(a):
 def cmd_key(a):
     j = need_ok(*call("/sites/key", {"url": a.url}), "领取接入密钥")
     proof = j.get("proof_url") or urllib.parse.urljoin(j["url"], "moky-verify.txt")
-    print(f"接入密钥：{j['key']}\n登记的地址：{j['url']}\n\n把密钥写进一个名为 moky-verify.txt 的文本文件，放到游戏入口页所在的目录并发布，使它能通过这个地址访问：\n  {proof}\n\n然后运行 check 自检，再用 submit 提交。")
+    print(T(f"接入密钥：{j['key']}\n登记的地址：{j['url']}\n\n把密钥写进一个名为 moky-verify.txt 的文本文件，放到游戏入口页所在的目录并发布，使它能通过这个地址访问：\n  {proof}\n\n然后运行 check 自检，再用 submit 提交。",
+            f"Key: {j['key']}\nRegistered URL: {j['url']}\n\nPut the key in a text file named moky-verify.txt next to your game's entry page and publish it, so it is reachable at:\n  {proof}\n\nThen run check, then submit."))
 
 
 def cmd_check(a):
@@ -147,29 +180,31 @@ def cmd_check(a):
     try:
         text = urllib.request.urlopen(urllib.request.Request(proof, headers={"User-Agent": "moky-cli/1"}), timeout=15).read(4096).decode("utf-8", "replace")
     except (urllib.error.URLError, ValueError) as e:
-        die(f"没通过：归属文件打不开 {proof}：{e}", 2)
+        die(T(f"没通过：归属文件打不开 {proof}：{e}", f"Not passed: can't open the proof file {proof}: {e}"), 2)
     if a.key not in text.split():
-        die(f"没通过：{proof} 里的内容不是这把密钥。", 2)
+        die(T(f"没通过：{proof} 里的内容不是这把密钥。", f"Not passed: {proof} doesn't contain this key."), 2)
     try:
         h = urllib.request.urlopen(urllib.request.Request(a.url, headers={"User-Agent": "moky-cli/1"}), timeout=15).headers
     except (urllib.error.URLError, ValueError) as e:
-        die(f"打不开 {a.url}：{e}", 2)
+        die(T(f"打不开 {a.url}：{e}", f"Can't open {a.url}: {e}"), 2)
     xfo = (h.get("X-Frame-Options") or "").strip().lower()
     m = re.search(r"frame-ancestors([^;]*)", h.get("Content-Security-Policy") or "", flags=re.I)
     if xfo in ("deny", "sameorigin") or xfo.startswith("allow-from"):
-        die(f"没通过：网站用 X-Frame-Options: {xfo} 禁止被嵌入。去掉这个响应头；改不了就改用免费云部署（deploy）。", 2)
-    if m and not any(x in ("*", "https:", "https://clawapps.cn") for x in m.group(1).lower().split()):
-        die(f"没通过：网站的 frame-ancestors 没有放行 https://clawapps.cn（现在是：{m.group(1).strip()}）。加上它；改不了就改用免费云部署（deploy）。", 2)
-    print("通过：归属文件正确，网站允许被嵌入，可以提交了。")
+        die(T(f"没通过：网站用 X-Frame-Options: {xfo} 禁止被嵌入。去掉这个响应头；改不了就改用免费云部署（deploy）。",
+              f"Not passed: the site sends X-Frame-Options: {xfo}, which blocks embedding. Remove that header, or use free cloud deploy (deploy) instead."), 2)
+    if m and not any(x in ("*", "https:", FRAME_ORIGIN) for x in m.group(1).lower().split()):
+        die(T(f"没通过：网站的 frame-ancestors 没有放行 {FRAME_ORIGIN}（现在是：{m.group(1).strip()}）。加上它；改不了就改用免费云部署（deploy）。",
+              f"Not passed: the site's CSP frame-ancestors doesn't allow {FRAME_ORIGIN} (now: {m.group(1).strip()}). Add it, or use free cloud deploy (deploy) instead."), 2)
+    print(T("通过：归属文件正确，网站允许被嵌入，可以提交了。", "Passed: the proof file is right and the site can be embedded. You can submit now."))
 
 
 def check_fields(a):
-    if not (1 <= len(a.title) <= 30):
-        die("名称要 1–30 个字")
-    if not (2 <= len(a.intro) <= 200):
-        die("介绍要 2–200 个字")
+    if not (1 <= len(a.title) <= (40 if INTL else 30)):
+        die(T("名称要 1–30 个字", "Title must be 1–40 characters"))
+    if not (2 <= len(a.intro) <= (300 if INTL else 200)):
+        die(T("介绍要 2–200 个字", "Intro must be 2–300 characters"))
     if a.cat not in CATS:
-        die("分类只能是：" + "、".join(CATS))
+        die(T("分类只能是：" + "、".join(CATS), "Category must be one of: " + ", ".join(CATS)))
 
 
 def cmd_submit(a):
@@ -181,7 +216,8 @@ def cmd_submit(a):
     if a.cover:
         body["cover"] = upload_cover(a.cover)
     j = need_ok(*call("/sites/submit", body), "提交")
-    print(f"已上架：{j['name']}　{j['url']}\n把链接发给朋友、发到群里，玩家登录蒙奇大陆就能玩；有 {j.get('public_min', 20)} 位玩家玩过之后（你自己不算），经审核进入首页「新品推荐」，国内外两个站同时推荐。")
+    print(T(f"已上架：{j['name']}　{j['url']}\n把链接发给朋友、发到群里，玩家登录蒙奇大陆就能玩；有 {j.get('public_min', 20)} 位玩家玩过之后（你自己不算），经审核进入首页「新品推荐」，国内外两个站同时推荐。",
+            f"Live: {j['name']}  {j['url']}\nShare the link — players sign in to Moky (free) and play. After {j.get('public_min', 20)} players (not counting you) it is reviewed for the New Releases shelf on both moky.ai and the China site."))
 
 
 PF_TEXT = (".html", ".htm", ".js", ".mjs", ".css", ".json")
